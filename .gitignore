@@ -1,0 +1,9 @@
+*.exe
+*.zip
+audio/
+logs/
+voices.json
+orders.*
+!orders.go
+catalog.json
+audio_manifest.json
