@@ -1,0 +1,27 @@
+name: Windows build
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - run: go test ./...
+      - run: go build -trimpath -o PetitVoice.exe ./launcher
+      - run: go build -trimpath -ldflags="-H=windowsgui" -o overlay.exe .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PetitVoice-Windows
+          path: |
+            PetitVoice.exe
+            overlay.exe
+            ocr_bridge.ps1
+            panel.ps1
