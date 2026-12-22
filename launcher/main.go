@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -36,6 +37,10 @@ func ask(msg string, flags uintptr) bool {
 	n, _, _ := syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(a)), uintptr(unsafe.Pointer(b)), flags)
 	return n == 6
 }
+
+//go:embed bootstrap.json
+var bootstrap []byte
+
 func latest() (release, error) {
 	c := http.Client{Timeout: 12 * time.Second}
 	r, e := c.Get("https://api.github.com/repos/" + repo + "/releases?per_page=10")
@@ -235,6 +240,14 @@ func run() error {
 	}
 	fmt.Println("PetitVoice | Checking GitHub...")
 	r, e := latest()
+	if e != nil && old == "" {
+		fmt.Println("GitHub API unavailable. Installing bundled release.")
+		r = release{}
+		if err := json.Unmarshal(bootstrap, &r); err != nil {
+			return err
+		}
+		e = nil
+	}
 	if e == nil && r.Tag != old {
 		if old == "" || ask("Доступна версия "+r.Tag+". Закройте оверлей перед обновлением. Установить?", 0x24) {
 			e = install(root, old, r)

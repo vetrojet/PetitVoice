@@ -1,0 +1,35 @@
+{
+  "tag_name": "v0.1.0-alpha.1",
+  "assets": [
+    {
+      "name": "app.zip",
+      "size": 3247152,
+      "digest": "sha256:9c8d64adee27b7713f04be7bf9ded0aaa196dac1d69bb7abc63a10bd7b403f08"
+    },
+    {
+      "name": "elsa.zip",
+      "size": 318435570,
+      "digest": "sha256:1d8ec565d95af1f4660113ba2f052c5ca04e52fe5187ea08d75045a04ca671fd"
+    },
+    {
+      "name": "glenn.zip",
+      "size": 233704397,
+      "digest": "sha256:516f8951abb7d6cf25fe3dc0e95e8a277abffdb43742e36c118bf53d2632a152"
+    },
+    {
+      "name": "isaki.zip",
+      "size": 525399111,
+      "digest": "sha256:290ccccfc9046d69c3a6ef33a6f7beffba6eedf88286b99a41a41bf753b536b6"
+    },
+    {
+      "name": "mobai.zip",
+      "size": 532255220,
+      "digest": "sha256:f793ebf807487e46d7f55ad1716cde886869bb7a123108b2bba84a1d7eea5622"
+    },
+    {
+      "name": "morz.zip",
+      "size": 207600422,
+      "digest": "sha256:7a4f8f3f14cb704638b776dcaeb4b6c4837ddcc50c2ca5d0a8fce8abb9afe73e"
+    }
+  ]
+}
