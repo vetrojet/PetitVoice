@@ -170,7 +170,7 @@ func unpack(p, dir string, hashes map[string]string) error {
 	return nil
 }
 
-const version = "v0.1.0-alpha.4"
+const version = "v0.1.0-alpha.5"
 
 var root, label string
 var ready, busy atomic.Bool
@@ -285,7 +285,8 @@ func CheckUpdates() {
 			alt, err := fallback()
 			if err != nil {
 				write("update-error.log", []byte(fmt.Sprint(e, " / ", err)))
-				write("update.status", []byte("GitHub недоступен. Повторите проверку позже."))
+				write("update.status", []byte("GitHub недоступен. Повторим проверку через минуту."))
+				time.AfterFunc(time.Minute, CheckUpdates)
 				return
 			}
 			r = alt

@@ -12,7 +12,7 @@ if(Test-Path -LiteralPath $settings){
  foreach($prop in $saved.psobject.Properties){$prefs[$prop.Name]=[bool]$prop.Value}
 }
 [xml]$layout=@'
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="PetitVoice 0.1.0 Alpha 4" Width="555" Height="700" MinWidth="390" MinHeight="550" WindowStartupLocation="CenterScreen" Background="#F4F6F9" FontFamily="Segoe UI" Foreground="#182D38">
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="PetitVoice 0.1.0 Alpha 5" Width="555" Height="700" MinWidth="390" MinHeight="550" WindowStartupLocation="CenterScreen" Background="#F4F6F9" FontFamily="Segoe UI" Foreground="#182D38">
  <Grid Margin="20,16">
  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
  <DockPanel Margin="0,0,0,16"><TextBlock Text="Petit Voice" FontSize="25" FontWeight="SemiBold"/><TextBlock Name="Count" Foreground="#166B60" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="14"/></DockPanel>
@@ -30,10 +30,9 @@ if(Test-Path -LiteralPath $settings){
  <Button Name="Language" Visibility="Collapsed" Content="Открыть языковые настройки Windows"/>
  <Border Background="#EEF2FA" CornerRadius="8" Padding="10" Margin="0,4">
   <StackPanel>
-   <TextBlock Name="VersionState" Text="Проверяем обновления…" TextWrapping="Wrap" FontSize="13" Margin="0,0,0,6"/>
+   <TextBlock Name="VersionState" Text="Проверяем обновления…" TextWrapping="Wrap" FontSize="13" Margin="0,0,0,0"/>
    <StackPanel Orientation="Horizontal">
-    <Button Name="CheckVersion" Padding="10,5" Content="Проверить обновления"/>
-    <Button Name="Upgrade" Visibility="Collapsed" Background="#166B60" Foreground="White" Margin="6,0,0,0" Padding="10,5"/>
+    <Button Name="Upgrade" Visibility="Collapsed" Background="#166B60" Foreground="White" Margin="0,6,0,0" Padding="10,5"/>
    </StackPanel>
   </StackPanel>
  </Border>
@@ -169,16 +168,15 @@ function Update-Orders {
  } catch { [Console]::Error.WriteLine($_.Exception.Message); $hint.Hide() }
 }
 $win.Add_Closed({$hint.Close()})
-foreach($id in 'Fetch','Meter','Transfer','Recognizer','Language','Upgrade','LinkState','CheckVersion','VersionState'){Set-Variable -Name $id -Value ($win.FindName($id))}
+foreach($id in 'Fetch','Meter','Transfer','Recognizer','Language','Upgrade','LinkState','VersionState'){Set-Variable -Name $id -Value ($win.FindName($id))}
 $Fetch.Add_Click({$Fetch.IsEnabled=$false;[Console]::WriteLine('DOWNLOAD')})
-$CheckVersion.Add_Click({$CheckVersion.IsEnabled=$false;[Console]::WriteLine('CHECK')})
 $Upgrade.Add_Click({$Upgrade.IsEnabled=$false;[Console]::WriteLine('UPDATE')})
 $Language.Add_Click({Start-Process 'ms-settings:regionlanguage'})
 if(!$SmokeTest){
  try{
  $shortcutPath=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'PetitVoice.lnk'
  $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($shortcutPath)
- $shortcut.TargetPath=Join-Path $PSScriptRoot 'PetitVoice-v0.1.0-alpha.4.exe'
+ $shortcut.TargetPath=Join-Path $PSScriptRoot 'PetitVoice-v0.1.0-alpha.5.exe'
  $shortcut.IconLocation=$shortcut.TargetPath+",0"
  $shortcut.WorkingDirectory=$PSScriptRoot
  $shortcut.Save()
@@ -202,7 +200,6 @@ function Refresh-Downloads {
  $u=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'update.status'))
  if($u){
  $VersionState.Text=$u
- $CheckVersion.IsEnabled=!$d.busy -and !$u.StartsWith('Проверяем')
  if($u.StartsWith('Доступна ')){
  $Upgrade.Content='Установить '+$u.Substring(9)
  $Upgrade.Visibility='Visible'
