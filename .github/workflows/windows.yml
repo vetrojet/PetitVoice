@@ -14,14 +14,9 @@ jobs:
         with:
           go-version: '1.25.x'
           cache: false
+      - run: ./build.ps1
       - run: go test ./...
-      - run: go build -trimpath -o PetitVoice.exe ./launcher
-      - run: go build -trimpath -ldflags="-H=windowsgui" -o overlay.exe .
       - uses: actions/upload-artifact@v4
         with:
           name: PetitVoice-Windows
-          path: |
-            PetitVoice.exe
-            overlay.exe
-            ocr_bridge.ps1
-            panel.ps1
+          path: PetitVoice.exe

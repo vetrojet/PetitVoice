@@ -3,11 +3,13 @@ package main
 import (
 	"bufio"
 	"crypto/sha256"
+	"embed"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"image"
 	"image/png"
+	"mobai-overlay/launcher"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -331,6 +333,9 @@ type response struct {
 	Error string `json:"error"`
 }
 
+//go:embed panel.ps1 ocr_bridge.ps1 data
+var bundled embed.FS
+
 func main() {
 	call(user32, "SetProcessDPIAware")
 	self := flag.Bool("self-test", false, "test matching without capture or audio")
@@ -351,6 +356,14 @@ func main() {
 	}
 	exe, _ := os.Executable()
 	root := filepath.Dir(exe)
+	if *imagePath == "" {
+		var err error
+		root, err = launcher.Setup(exe, bundled)
+		if err != nil {
+			launcher.Error(err)
+			return
+		}
+	}
 	if e := openLog(root); e != nil {
 		fmt.Println("Cannot open diagnostic log:", e)
 		return
@@ -367,15 +380,6 @@ func main() {
 		return
 	}
 	info("startup", map[string]any{"catalog_size": len(entries), "capture": "GDI", "ocr": "Windows OCR", "game_files_access": false, "poll_interval_ms": 70, "wait_for_full_text": false, "png_compression": "none", "missing_grace_ms": 900, "switch_confirmation_ms": 300})
-	for _, d := range entries {
-		if *imagePath != "" {
-			break
-		}
-		if _, e := os.Stat(filepath.Join(root, "audio", d.File)); e != nil {
-			problem("audio_asset_missing", e)
-			return
-		}
-	}
 	bridge := exec.Command("powershell.exe", "-NoProfile", "-File", filepath.Join(root, "ocr_bridge.ps1"))
 	bridge.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	input, e := bridge.StdinPipe()
@@ -397,11 +401,30 @@ func main() {
 	go func() { <-signals; close(done); stop(); input.Close(); bridge.Process.Kill() }()
 	scanner := bufio.NewScanner(output)
 	scanner.Buffer(make([]byte, 65536), 1024*1024)
+	var panel *voicePanel
+	if *imagePath == "" {
+		var closePanel func()
+		var panelErr error
+		panel, closePanel, panelErr = launchPanel(root, signals)
+		if panelErr != nil {
+			launcher.Error(panelErr)
+			return
+		}
+		defer closePanel()
+		launcher.Start()
+	}
 	if !scanner.Scan() || scanner.Text() != "READY" {
 		problem("ocr_init", fmt.Errorf("%s", scanner.Text()))
+		if panel != nil {
+			launcher.OCR(false)
+			<-done
+		}
 		return
 	}
 	info("ocr_ready", nil)
+	if panel != nil {
+		launcher.OCR(true)
+	}
 	var boardWords []boardWord
 	request := func(p string) (string, error) {
 		b, _ := json.Marshal(p)
@@ -435,12 +458,6 @@ func main() {
 		panic(e)
 	}
 	defer os.RemoveAll(tmp)
-	panel, closePanel, panelErr := launchPanel(root, signals)
-	if panelErr != nil {
-		problem("panel_error", panelErr)
-		return
-	}
-	defer closePanel()
 	fmt.Println("Only visible foreground PetitPlanet. No game files or memory access.")
 	path := filepath.Join(tmp, "frame.png")
 	playback := newPlaybackState()
@@ -567,13 +584,15 @@ func main() {
 		}
 		if decision.play >= 0 {
 			selected := entries[decision.play]
-			if !panel.start(selected, filepath.Join(root, "audio", selected.File)) {
+			if launcher.Ready() && !panel.start(selected, filepath.Join(root, "audio", selected.File)) {
 				problem("audio_error", fmt.Errorf("PlaySoundW returned false: %s", selected.File))
 				playback.replay()
 				time.Sleep(time.Second)
 				continue
 			}
-			info("audio_play", map[string]any{"text_id": selected.ID, "character": speakerOf(selected), "file": selected.File, "match_mode": matchMode, "candidate_to_play_ms": decision.candidateMS, "capture_ocr_ms": time.Since(started).Milliseconds(), "capture_png_ms": captureMS, "ocr_ms": ocrMS})
+			if launcher.Ready() {
+				info("audio_play", map[string]any{"text_id": selected.ID, "character": speakerOf(selected), "file": selected.File, "match_mode": matchMode, "candidate_to_play_ms": decision.candidateMS, "capture_ocr_ms": time.Since(started).Milliseconds(), "capture_png_ms": captureMS, "ocr_ms": ocrMS})
+			}
 		}
 		time.Sleep(70 * time.Millisecond)
 	}

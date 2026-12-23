@@ -12,13 +12,27 @@ if(Test-Path -LiteralPath $settings){
  foreach($prop in $saved.psobject.Properties){$prefs[$prop.Name]=[bool]$prop.Value}
 }
 [xml]$layout=@'
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="PetitVoice 0.1.0 Alpha" Width="470" Height="425" MinWidth="390" MinHeight="330" WindowStartupLocation="CenterScreen" Background="#F4F6F9" FontFamily="Segoe UI" Foreground="#182D38">
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="PetitVoice 0.1.0 Alpha 2" Width="555" Height="638" MinWidth="390" MinHeight="550" WindowStartupLocation="CenterScreen" Background="#F4F6F9" FontFamily="Segoe UI" Foreground="#182D38">
  <Grid Margin="20,16">
  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
  <DockPanel Margin="0,0,0,16"><TextBlock Text="Petit Voice" FontSize="25" FontWeight="SemiBold"/><TextBlock Name="Count" Foreground="#166B60" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="14"/></DockPanel>
  <TabControl Name="Tabs" Grid.Row="1" BorderBrush="#DBE3E9" Background="White" Padding="10">
  <TabItem Header="Герои" Padding="17,7" FontSize="15">
- <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Name="Heroes"/></ScrollViewer>
+ <DockPanel>
+ <StackPanel DockPanel.Dock="Top">
+ <Border Background="#E6F4EF" CornerRadius="9" Padding="14">
+ <StackPanel>
+ <TextBlock Name="Transfer" Text="Проверяем озвучки…" FontWeight="SemiBold" TextWrapping="Wrap"/>
+ <ProgressBar Name="Meter" Margin="0,10" Height="6" Foreground="#187C68" Maximum="100"/>
+ <Button Name="Fetch" IsEnabled="False" Padding="10,7" BorderThickness="0" Background="#166B60" Foreground="White" Content="Скачать все озвучки"/>
+ </StackPanel></Border>
+ <TextBlock Name="Recognizer" Text="Проверяем распознавание текста…" Margin="5,9" FontSize="13" TextWrapping="Wrap"/>
+ <Button Name="Language" Visibility="Collapsed" Content="Открыть языковые настройки Windows"/>
+ <Button Name="Upgrade" Visibility="Collapsed" Padding="5"/>
+ <TextBlock Name="LinkState" FontSize="12" Foreground="#526472" Margin="5,3" TextWrapping="Wrap"/>
+ </StackPanel>
+ <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Name="Heroes" IsEnabled="False"/></ScrollViewer>
+ </DockPanel>
  </TabItem>
  <TabItem Header="Логи" Padding="17,7" FontSize="15">
  <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
@@ -139,9 +153,42 @@ function Update-Orders {
  } catch { [Console]::Error.WriteLine($_.Exception.Message); $hint.Hide() }
 }
 $win.Add_Closed({$hint.Close()})
+foreach($id in 'Fetch','Meter','Transfer','Recognizer','Language','Upgrade','LinkState'){Set-Variable -Name $id -Value ($win.FindName($id))}
+$Fetch.Add_Click({$Fetch.IsEnabled=$false;[Console]::WriteLine('DOWNLOAD')})
+$Upgrade.Add_Click({$Upgrade.IsEnabled=$false;[Console]::WriteLine('UPDATE')})
+$Language.Add_Click({Start-Process 'ms-settings:regionlanguage'})
+if(!$SmokeTest){
+ try{
+ $shortcutPath=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'PetitVoice.lnk'
+ $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($shortcutPath)
+ $shortcut.TargetPath=Join-Path $PSScriptRoot 'PetitVoice-v0.1.0-alpha.2.exe'
+ $shortcut.WorkingDirectory=$PSScriptRoot
+ $shortcut.Save()
+ $LinkState.Text='Ярлык на рабочем столе · '+$PSScriptRoot
+ }catch{$LinkState.Text='Не удалось создать ярлык. Папка приложения · '+$PSScriptRoot}
+}
+function Refresh-Downloads {
+ try{
+ $d=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'download.json'))|ConvertFrom-Json
+ $Transfer.Text=$d.message
+ $Meter.Value=$d.value
+ $Heroes.IsEnabled=$d.ready
+ $Fetch.IsEnabled=!$d.busy
+ $Fetch.Content=if($d.ready){'Проверить озвучки'}else{'Скачать все озвучки'}
+ $code=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ocr.status'))
+ if($code -eq 'ready'){$Recognizer.Text='Распознавание русского текста работает'}
+ if($code -eq 'error'){
+ $Recognizer.Text='Распознавание недоступно. Проверьте русский языковой пакет и модуль OCR в Windows, затем перезапустите PetitVoice.'
+ $Language.Visibility='Visible'
+ }
+ $u=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'update.status'))
+ if($u){$Upgrade.Content=$u;$Upgrade.Visibility='Visible';$Upgrade.IsEnabled=!$d.busy}
+ }catch [IO.IOException]{}
+}
 $timer=[Windows.Threading.DispatcherTimer]::new()
 $timer.Interval=[TimeSpan]::FromMilliseconds(160)
 $timer.Add_Tick({
+ Refresh-Downloads
  Update-Orders
  if($OwnerID -and !(Get-Process -Id $OwnerID -ErrorAction SilentlyContinue)){$win.Close();return}
  Update-LogView

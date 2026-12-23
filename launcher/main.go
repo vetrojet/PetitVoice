@@ -1,9 +1,9 @@
-package main
+package launcher
 
 import (
 	"archive/zip"
 	"crypto/sha256"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -23,6 +24,7 @@ const repo = "vetrojet/PetitVoice"
 type asset struct {
 	Name, Digest string
 	Size         int64
+	Hashes       map[string]string
 }
 type release struct {
 	Tag    string `json:"tag_name"`
@@ -38,7 +40,7 @@ func ask(msg string, flags uintptr) bool {
 	return n == 6
 }
 
-//go:embed bootstrap.json
+//go:embed packs.json
 var bootstrap []byte
 
 func latest() (release, error) {
@@ -58,7 +60,7 @@ func latest() (release, error) {
 	for _, v := range rows {
 		if tagRE.MatchString(v.Tag) {
 			for _, a := range v.Assets {
-				if a.Name == "app.zip" {
+				if a.Name == "PetitVoice.exe" {
 					return v, nil
 				}
 			}
@@ -83,7 +85,7 @@ func (p *progress) Write(b []byte) (int, error) {
 	p.bytes += int64(len(b))
 	if p.total > 0 && p.bytes*100/p.total >= p.last+2 {
 		p.last = p.bytes * 100 / p.total
-		fmt.Printf("\r%d%%  ", p.last)
+		status(fmt.Sprintf("%s · %d%%", label, p.last), int(p.last), true)
 	}
 	return len(b), nil
 }
@@ -119,7 +121,7 @@ func download(dir, tag string, a asset) (string, error) {
 	}
 	return p, os.Rename(tmp, p)
 }
-func unpack(p, dir string, app bool) error {
+func unpack(p, dir string, hashes map[string]string) error {
 	z, e := zip.OpenReader(p)
 	if e != nil {
 		return e
@@ -128,8 +130,11 @@ func unpack(p, dir string, app bool) error {
 	for _, f := range z.File {
 		n := f.Name
 		allowed := regexp.MustCompile("^audio/[A-Za-z0-9_.-]+[.]wav$").MatchString(n)
-		if app {
-			allowed = n == "overlay.exe" || n == "panel.ps1" || n == "ocr_bridge.ps1" || n == "catalog.json"
+		if hashes[n] == "" {
+			return fmt.Errorf("unknown file")
+		}
+		if valid(filepath.Join(dir, n), hashes[n]) {
+			continue
 		}
 		if !allowed || !f.Mode().IsRegular() || f.UncompressedSize64 > 128<<20 {
 			return fmt.Errorf("недопустимый файл %s", n)
@@ -138,7 +143,8 @@ func unpack(p, dir string, app bool) error {
 		if e != nil {
 			return e
 		}
-		dst, e := os.OpenFile(filepath.Join(dir, n), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+		target := filepath.Join(dir, n)
+		dst, e := os.CreateTemp(filepath.Dir(target), "*.part")
 		if e != nil {
 			src.Close()
 			return e
@@ -149,129 +155,200 @@ func unpack(p, dir string, app bool) error {
 		if e != nil {
 			return e
 		}
+		if !valid(dst.Name(), hashes[n]) {
+			os.Remove(dst.Name())
+			return fmt.Errorf("SHA-256 %s", n)
+		}
+		if e = os.Rename(dst.Name(), target); e != nil {
+			return e
+		}
 		if ce != nil {
 			return ce
 		}
 	}
 	return nil
 }
-func verify(dir string) error {
-	for _, n := range []string{"overlay.exe", "panel.ps1", "ocr_bridge.ps1"} {
-		if _, e := os.Stat(filepath.Join(dir, n)); e != nil {
-			return e
-		}
+
+const version = "v0.1.0-alpha.2"
+
+var root, label string
+var ready, busy atomic.Bool
+var next atomic.Pointer[release]
+
+func Ready() bool   { return ready.Load() }
+func Error(e error) { ask(e.Error(), 16) }
+func write(name string, b []byte) error {
+	p := filepath.Join(root, name)
+	if err := os.WriteFile(p+".tmp", b, 0600); err != nil {
+		return err
 	}
-	data, e := os.ReadFile(filepath.Join(dir, "catalog.json"))
-	if e != nil {
-		return e
-	}
-	var rows []struct{ File string }
-	if json.Unmarshal(data, &rows) != nil || len(rows) == 0 {
-		return fmt.Errorf("ошибка каталога")
-	}
-	for _, r := range rows {
-		if !filepath.IsLocal(r.File) {
-			return fmt.Errorf("путь WAV")
-		}
-		if _, e = os.Stat(filepath.Join(dir, "audio", r.File)); e != nil {
-			return e
-		}
-	}
-	return nil
+	return os.Rename(p+".tmp", p)
 }
-func install(root, old string, r release) error {
-	stage, e := os.MkdirTemp(root, "stage-")
-	if e != nil {
+func status(msg string, value int, active bool) {
+	b, _ := json.Marshal(map[string]any{"message": msg, "value": value, "busy": active, "ready": Ready()})
+	write("download.json", b)
+}
+func OCR(ok bool) {
+	if ok {
+		write("ocr.status", []byte("ready"))
+	} else {
+		write("ocr.status", []byte("error"))
+	}
+}
+func Setup(exe string, files embed.FS) (string, error) {
+	root = filepath.Join(os.Getenv("LOCALAPPDATA"), "PetitVoice")
+	if e := os.MkdirAll(filepath.Join(root, "audio"), 0755); e != nil {
+		return "", e
+	}
+	lock, _ := syscall.UTF16PtrFromString("Local\\PetitVoice-" + version)
+	h, _, err := syscall.NewLazyDLL("kernel32.dll").NewProc("CreateMutexW").Call(0, 0, uintptr(unsafe.Pointer(lock)))
+	if h == 0 || err == syscall.ERROR_ALREADY_EXISTS {
+		return "", fmt.Errorf("PetitVoice уже запущен")
+	}
+	dest := "PetitVoice-" + version + ".exe"
+	if !strings.EqualFold(exe, filepath.Join(root, dest)) {
+		b, e := os.ReadFile(exe)
+		if e != nil {
+			return "", e
+		}
+		if e = write(dest, b); e != nil {
+			return "", e
+		}
+	}
+	for _, n := range []string{"panel.ps1", "ocr_bridge.ps1", "data/catalog.json"} {
+		b, e := files.ReadFile(n)
+		if e != nil {
+			return "", e
+		}
+		if e = write(filepath.Base(n), b); e != nil {
+			return "", e
+		}
+	}
+	for _, n := range []string{"orders.txt", "voices.json"} {
+		if _, e := os.Stat(filepath.Join(root, n)); os.IsNotExist(e) {
+			if b, e := os.ReadFile(filepath.Join(root, "v0.1.0-alpha.1", n)); e == nil {
+				write(n, b)
+			}
+		}
+	}
+	write("ocr.status", []byte("wait"))
+	write("update.status", nil)
+	status("Проверяем озвучки…", 0, true)
+	return root, nil
+}
+func Start() {
+	check(false)
+	go func() {
+		r, e := latest()
+		if e == nil && r.Tag > version {
+			next.Store(&r)
+			write("update.status", []byte("Установить "+r.Tag))
+		}
+	}()
+}
+func Download() { check(true) }
+func check(fetch bool) {
+	if !busy.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer busy.Store(false)
+		if e := voices(fetch); e != nil {
+			status("Не удалось установить пакет "+label+". Повторите загрузку.", 0, false)
+			write("download-error.log", []byte(e.Error()))
+		}
+	}()
+}
+func voices(fetch bool) error {
+	var r release
+	if e := json.Unmarshal(bootstrap, &r); e != nil {
 		return e
 	}
-	defer os.RemoveAll(stage)
-	if e = os.Mkdir(filepath.Join(stage, "audio"), 0755); e != nil {
-		return e
-	}
-	for _, a := range r.Assets {
-		if !regexp.MustCompile("^[a-z0-9_-]+[.]zip$").MatchString(a.Name) {
+	names := map[string]string{"elsa.zip": "Эльзасани", "glenn.zip": "Гленн", "isaki.zip": "Исаки", "mobai.zip": "Мобай", "morz.zip": "Морз"}
+	missing := 0
+	var size int64
+	for i, a := range r.Assets {
+		label = names[a.Name]
+		status("Проверка · "+label, 100*i/len(r.Assets), true)
+		need := false
+		for n, d := range a.Hashes {
+			target := filepath.Join(root, n)
+			if valid(target, d) {
+				continue
+			}
+			old := filepath.Join(root, r.Tag, n)
+			if valid(old, d) {
+				b, e := os.ReadFile(old)
+				if e == nil && write(n, b) == nil {
+					continue
+				}
+			}
+			need = true
+			break
+		}
+		if !need {
 			continue
 		}
-		p, e := download(root, r.Tag, a)
+		missing++
+		if !fetch {
+			if !valid(filepath.Join(root, a.Digest[7:]+".zip"), a.Digest) {
+				size += a.Size
+			}
+			continue
+		}
+		label = fmt.Sprintf("%d/%d · %s", i+1, len(r.Assets), label)
+		status("Загрузка · "+label, 0, true)
+		var p string
+		var e error
+		for attempt := 0; attempt < 3; attempt++ {
+			p, e = download(root, r.Tag, a)
+			if e == nil {
+				break
+			}
+			status("Повтор загрузки · "+label, 0, true)
+			time.Sleep(2 * time.Second)
+		}
 		if e != nil {
 			return e
 		}
-		if e = unpack(p, stage, a.Name == "app.zip"); e != nil {
+		status("Распаковка · "+label, 100, true)
+		if e = unpack(p, root, a.Hashes); e != nil {
 			return e
 		}
 	}
-	if e = verify(stage); e != nil {
-		return e
+	if missing > 0 && !fetch {
+		ready.Store(false)
+		status(fmt.Sprintf("Нужно установить пакетов — %d. Загрузка — %.0f МБ", missing, float64(size)/1e6), 0, false)
+		return nil
 	}
-	for _, name := range []string{"voices.json", "orders.txt"} {
-		if d, err := os.ReadFile(filepath.Join(root, old, name)); err == nil {
-			if e = os.WriteFile(filepath.Join(stage, name), d, 0600); e != nil {
-				return e
+	ready.Store(true)
+	status("Все озвучки установлены", 100, false)
+	return nil
+}
+func Update() {
+	r := next.Load()
+	if r == nil || !busy.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer busy.Store(false)
+		label = "Обновление"
+		for _, a := range r.Assets {
+			if a.Name == "PetitVoice.exe" {
+				p, e := download(root, r.Tag, a)
+				dst := filepath.Join(root, "PetitVoice-"+r.Tag+".exe")
+				if e == nil {
+					e = os.Rename(p, dst)
+				}
+				if e == nil {
+					e = exec.Command(dst).Start()
+				}
+				if e == nil {
+					os.Exit(0)
+				}
+				status("Ошибка обновления. Повторите попытку.", 0, false)
+				return
 			}
 		}
-	}
-	if e = os.Rename(stage, filepath.Join(root, r.Tag)); e != nil {
-		return e
-	}
-	ptr := filepath.Join(root, "current")
-	if e = os.WriteFile(ptr+".tmp", []byte(r.Tag), 0600); e != nil {
-		return e
-	}
-	return os.Rename(ptr+".tmp", ptr)
-}
-func run() error {
-	root := filepath.Join(os.Getenv("LOCALAPPDATA"), "PetitVoice")
-	if e := os.MkdirAll(root, 0755); e != nil {
-		return e
-	}
-	lock, e := syscall.UTF16PtrFromString("Local\\PetitVoiceInstaller")
-	if e != nil {
-		return e
-	}
-	h, _, err := syscall.NewLazyDLL("kernel32.dll").NewProc("CreateMutexW").Call(0, 0, uintptr(unsafe.Pointer(lock)))
-	if h == 0 || err == syscall.ERROR_ALREADY_EXISTS {
-		return fmt.Errorf("Установка уже выполняется")
-	}
-	defer syscall.CloseHandle(syscall.Handle(h))
-	b, _ := os.ReadFile(filepath.Join(root, "current"))
-	old := strings.TrimSpace(string(b))
-	if !tagRE.MatchString(old) {
-		old = ""
-	}
-	fmt.Println("PetitVoice | Checking GitHub...")
-	r, e := latest()
-	if e != nil && old == "" {
-		fmt.Println("GitHub API unavailable. Installing bundled release.")
-		r = release{}
-		if err := json.Unmarshal(bootstrap, &r); err != nil {
-			return err
-		}
-		e = nil
-	}
-	if e == nil && r.Tag != old {
-		if old == "" || ask("Доступна версия "+r.Tag+". Закройте оверлей перед обновлением. Установить?", 0x24) {
-			e = install(root, old, r)
-			if e == nil {
-				old = r.Tag
-			}
-		}
-	}
-	if e != nil {
-		if old == "" {
-			return e
-		}
-		fmt.Println("Offline:", e)
-		if r.Tag != "" {
-			ask("Обновление не удалось. Запускаю предыдущую версию.\n"+e.Error(), 48)
-		}
-	}
-	dir := filepath.Join(root, old)
-	cmd := exec.Command(filepath.Join(dir, "overlay.exe"))
-	cmd.Dir = dir
-	return cmd.Start()
-}
-func main() {
-	if e := run(); e != nil {
-		ask(e.Error(), 16)
-	}
+	}()
 }

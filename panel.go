@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"mobai-overlay/launcher"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -70,6 +71,14 @@ func launchPanel(root string, signals chan os.Signal) (*voicePanel, func(), erro
 		for scanner.Scan() {
 			if scanner.Text() == "READY" {
 				ready <- true
+				continue
+			}
+			if scanner.Text() == "DOWNLOAD" {
+				launcher.Download()
+				continue
+			}
+			if scanner.Text() == "UPDATE" {
+				launcher.Update()
 				continue
 			}
 			var change struct {

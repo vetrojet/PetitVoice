@@ -1,9 +1,9 @@
-package main
+package launcher
 
 import (
 	"archive/zip"
-	"crypto/sha256"
-	"fmt"
+
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -18,40 +18,46 @@ func TestUnsafe(t *testing.T) {
 	w.Create("../escape.wav")
 	w.Close()
 	f.Close()
-	if unpack(p, d, false) == nil {
+	if unpack(p, d, nil) == nil {
 		t.Fatal("path traversal")
 	}
 }
-func TestInstall(t *testing.T) {
+
+func TestVoiceCache(t *testing.T) {
+	root = t.TempDir()
+	os.Mkdir(filepath.Join(root, "audio"), 0755)
+	if e := voices(false); e != nil || Ready() {
+		t.Fatal("empty install", e)
+	}
 	src := os.Getenv("PV_TEST_PACKS")
 	if src == "" {
-		t.Skip()
+		return
 	}
-	d := t.TempDir()
-	r := release{Tag: "v0.1.0-alpha.1"}
-	packs, _ := filepath.Glob(filepath.Join(src, "*.zip"))
-	for _, p := range packs {
-		f, e := os.Open(p)
+	var r release
+	json.Unmarshal(bootstrap, &r)
+	for _, a := range r.Assets {
+		f, e := os.Open(filepath.Join(src, a.Name))
 		if e != nil {
 			t.Fatal(e)
 		}
-		h := sha256.New()
-		n, e := io.Copy(h, f)
+		g, e := os.Create(filepath.Join(root, a.Digest[7:]+".zip"))
+		if e != nil {
+			t.Fatal(e)
+		}
+		_, e = io.Copy(g, f)
+		g.Close()
 		f.Close()
 		if e != nil {
 			t.Fatal(e)
 		}
-		hash := fmt.Sprintf("%x", h.Sum(nil))
-		if e = os.Link(p, filepath.Join(d, hash+".zip")); e != nil {
-			t.Fatal(e)
-		}
-		r.Assets = append(r.Assets, asset{filepath.Base(p), "sha256:" + hash, n})
 	}
-	if e := install(d, "", r); e != nil {
+	if e := voices(true); e != nil || !Ready() {
 		t.Fatal(e)
 	}
-	ptr, _ := os.ReadFile(filepath.Join(d, "current"))
-	if string(ptr) != r.Tag {
-		t.Fatal("current")
+	for _, a := range r.Assets {
+		os.Remove(filepath.Join(root, a.Digest[7:]+".zip"))
+	}
+	if e := voices(false); e != nil || !Ready() {
+		t.Fatal("cache missed", e)
 	}
 }
