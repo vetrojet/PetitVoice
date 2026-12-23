@@ -12,7 +12,7 @@ if(Test-Path -LiteralPath $settings){
  foreach($prop in $saved.psobject.Properties){$prefs[$prop.Name]=[bool]$prop.Value}
 }
 [xml]$layout=@'
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="PetitVoice 0.1.0 Alpha 2" Width="555" Height="638" MinWidth="390" MinHeight="550" WindowStartupLocation="CenterScreen" Background="#F4F6F9" FontFamily="Segoe UI" Foreground="#182D38">
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="PetitVoice 0.1.0 Alpha 3" Width="555" Height="638" MinWidth="390" MinHeight="550" WindowStartupLocation="CenterScreen" Background="#F4F6F9" FontFamily="Segoe UI" Foreground="#182D38">
  <Grid Margin="20,16">
  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
  <DockPanel Margin="0,0,0,16"><TextBlock Text="Petit Voice" FontSize="25" FontWeight="SemiBold"/><TextBlock Name="Count" Foreground="#166B60" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="14"/></DockPanel>
@@ -50,6 +50,12 @@ if(Test-Path -LiteralPath $settings){
 </Window>
 '@
 $win=[Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($layout))
+$iconPath=Join-Path $PSScriptRoot 'avatar.ico'
+$iconStream=[IO.MemoryStream]::new([IO.File]::ReadAllBytes($iconPath))
+try{
+ $decoder=[Windows.Media.Imaging.IconBitmapDecoder]::new($iconStream,[Windows.Media.Imaging.BitmapCreateOptions]::PreservePixelFormat,[Windows.Media.Imaging.BitmapCacheOption]::OnLoad)
+ $win.Icon=$decoder.Frames[5]
+}finally{$iconStream.Dispose()}
 foreach($name in 'Count','Heroes','Tabs','Events','Follow'){Set-Variable -Name $name -Value ($win.FindName($name))}
 function Send-VoiceChoice($box){
  $prefs[$box.Tag]=[bool]$box.IsChecked
@@ -104,6 +110,7 @@ using System;
 using System.Text;
 using System.Runtime.InteropServices;
 public static class HintNative {
+ [DllImport("shell32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)] public static extern int SetCurrentProcessExplicitAppUserModelID(string appID);
  [StructLayout(LayoutKind.Sequential)] struct Rect {public int left,top,right,bottom;}
  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,StringBuilder name,int max);
@@ -123,6 +130,7 @@ public static class HintNative {
  }
 }
 "@
+[void][HintNative]::SetCurrentProcessExplicitAppUserModelID('Vetrojet.PetitVoice')
 $hint=[Windows.Window]::new()
 $hint.WindowStyle='None'
 $hint.AllowsTransparency=$true
@@ -161,7 +169,8 @@ if(!$SmokeTest){
  try{
  $shortcutPath=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'PetitVoice.lnk'
  $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($shortcutPath)
- $shortcut.TargetPath=Join-Path $PSScriptRoot 'PetitVoice-v0.1.0-alpha.2.exe'
+ $shortcut.TargetPath=Join-Path $PSScriptRoot 'PetitVoice-v0.1.0-alpha.3.exe'
+ $shortcut.IconLocation=$shortcut.TargetPath+",0"
  $shortcut.WorkingDirectory=$PSScriptRoot
  $shortcut.Save()
  $LinkState.Text='Ярлык на рабочем столе · '+$PSScriptRoot

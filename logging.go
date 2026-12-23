@@ -53,7 +53,7 @@ func event(level, name string, fields map[string]any) {
 	if diagnostic.file == nil {
 		return
 	}
-	row := map[string]any{"time": time.Now().UTC().Format(time.RFC3339Nano), "level": level, "event": name, "pid": os.Getpid(), "version": "0.1.0-alpha.2"}
+	row := map[string]any{"time": time.Now().UTC().Format(time.RFC3339Nano), "level": level, "event": name, "pid": os.Getpid(), "version": "0.1.0-alpha.3"}
 	for k, v := range fields {
 		row[k] = v
 	}

@@ -169,7 +169,7 @@ func unpack(p, dir string, hashes map[string]string) error {
 	return nil
 }
 
-const version = "v0.1.0-alpha.2"
+const version = "v0.1.0-alpha.3"
 
 var root, label string
 var ready, busy atomic.Bool
@@ -215,7 +215,7 @@ func Setup(exe string, files embed.FS) (string, error) {
 			return "", e
 		}
 	}
-	for _, n := range []string{"panel.ps1", "ocr_bridge.ps1", "data/catalog.json"} {
+	for _, n := range []string{"avatar.ico", "panel.ps1", "ocr_bridge.ps1", "data/catalog.json"} {
 		b, e := files.ReadFile(n)
 		if e != nil {
 			return "", e

@@ -333,7 +333,7 @@ type response struct {
 	Error string `json:"error"`
 }
 
-//go:embed panel.ps1 ocr_bridge.ps1 data
+//go:embed avatar.ico panel.ps1 ocr_bridge.ps1 data
 var bundled embed.FS
 
 func main() {
