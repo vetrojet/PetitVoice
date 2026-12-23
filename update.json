@@ -1,0 +1,10 @@
+{
+  "tag_name": "v0.1.0-alpha.4",
+  "assets": [
+    {
+      "name": "PetitVoice.exe",
+      "size": 15811584,
+      "digest": "sha256:ae0b72eb037dc390d0cb25c39566a31a9b538f2be84299c3e301b7f1d95882a0"
+    }
+  ]
+}
