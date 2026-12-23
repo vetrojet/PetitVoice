@@ -77,6 +77,10 @@ func launchPanel(root string, signals chan os.Signal) (*voicePanel, func(), erro
 				launcher.Download()
 				continue
 			}
+			if scanner.Text() == "CHECK" {
+				launcher.CheckUpdates()
+				continue
+			}
 			if scanner.Text() == "UPDATE" {
 				launcher.Update()
 				continue

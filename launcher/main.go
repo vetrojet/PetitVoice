@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -169,7 +170,7 @@ func unpack(p, dir string, hashes map[string]string) error {
 	return nil
 }
 
-const version = "v0.1.0-alpha.3"
+const version = "v0.1.0-alpha.4"
 
 var root, label string
 var ready, busy atomic.Bool
@@ -236,14 +237,65 @@ func Setup(exe string, files embed.FS) (string, error) {
 	status("Проверяем озвучки…", 0, true)
 	return root, nil
 }
-func Start() {
-	check(false)
-	go func() {
-		r, e := latest()
-		if e == nil && r.Tag > version {
-			next.Store(&r)
-			write("update.status", []byte("Установить "+r.Tag))
+func Start() { check(false); CheckUpdates() }
+
+var checking atomic.Bool
+
+func newer(a, b string) bool {
+	re := regexp.MustCompile("^v([0-9]+)[.]([0-9]+)[.]([0-9]+)(-alpha[.]([0-9]+))?$")
+	x, y := re.FindStringSubmatch(a), re.FindStringSubmatch(b)
+	if x == nil || y == nil {
+		return false
+	}
+	for _, i := range []int{1, 2, 3, 5} {
+		if i == 5 && (x[i] == "" || y[i] == "") {
+			return x[i] == "" && y[i] != ""
 		}
+		l, _ := strconv.Atoi(x[i])
+		r, _ := strconv.Atoi(y[i])
+		if l != r {
+			return l > r
+		}
+	}
+	return false
+}
+func fallback() (release, error) {
+	c := http.Client{Timeout: 12 * time.Second}
+	res, e := c.Get("https://raw.githubusercontent.com/" + repo + "/main/update.json")
+	if e != nil {
+		return release{}, e
+	}
+	defer res.Body.Close()
+	var r release
+	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 16384)).Decode(&r) != nil || !tagRE.MatchString(r.Tag) || len(r.Assets) != 1 || r.Assets[0].Name != "PetitVoice.exe" || !regexp.MustCompile("^sha256:[a-f0-9]{64}$").MatchString(r.Assets[0].Digest) {
+		return release{}, fmt.Errorf("invalid release metadata")
+	}
+	return r, nil
+}
+func CheckUpdates() {
+	if !checking.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer checking.Store(false)
+		write("update.status", []byte("Проверяем обновления…"))
+		r, e := latest()
+		if e != nil {
+			write("update.status", []byte("Проверяем резервный источник…"))
+			alt, err := fallback()
+			if err != nil {
+				write("update-error.log", []byte(fmt.Sprint(e, " / ", err)))
+				write("update.status", []byte("GitHub недоступен. Повторите проверку позже."))
+				return
+			}
+			r = alt
+		}
+		if newer(r.Tag, version) {
+			next.Store(&r)
+			write("update.status", []byte("Доступна "+r.Tag))
+			return
+		}
+		write("update.status", []byte("Установлена последняя версия · "+version))
 	}()
 }
 func Download() { check(true) }
